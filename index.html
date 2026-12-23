@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101513">
+  <meta name="description" content="Estimate small weights in Safari on an iPhone with hardware 3D Touch.">
+  <title>Micro Scale</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #101513;
+      color: #f0f3ed;
+      --muted: #a7b6ac;
+      --accent: #c9fc93;
+      --line: #34463d;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 478px; margin: auto; padding: 32px 20px; }
+    h1 { margin: 0; font-size: 34px; letter-spacing: -.055em; }
+    h2 { margin: 0; font-size: 19px; letter-spacing: -.025em; }
+    p { margin: 8px 0 0; color: var(--muted); line-height: 1.5; font-size: 14px; }
+    .instrument { margin: 24px 0 14px; border: 1px solid var(--line); border-radius: 22px; background: #18211c; padding: 16px; }
+    .reading { text-align: center; padding: 12px 0 16px; }
+    output { color: var(--accent); font: 600 58px/1 ui-monospace, Menlo, monospace; letter-spacing: -.08em; }
+    .unit { margin-left: 9px; color: var(--muted); font: 500 20px ui-monospace, Menlo, monospace; }
+    .pad {
+      display: grid;
+      place-content: center;
+      text-align: center;
+      min-height: 180px;
+      min-height: clamp(150px, 26vh, 220px);
+      border: 1px dashed #5c7666;
+      border-radius: 14px;
+      background: radial-gradient(circle, #2b3d31 0%, #202c25 64%);
+      touch-action: none;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .pad.active { border-color: var(--accent); }
+    .target { width: 52px; height: 52px; border: 1px solid #6f8e78; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 12px; }
+    .target::after { content: '+'; color: var(--accent); font: 23px ui-monospace, Menlo, monospace; }
+    .pad-label { color: #e2ece4; font-size: 14px; font-weight: 600; }
+    .signal { display: flex; justify-content: space-between; align-items: baseline; margin-top: 12px; color: var(--muted); font-size: 13px; }
+    .signal span:last-child { font-family: ui-monospace, Menlo, monospace; }
+    .card { padding: 16px; margin: 14px 0; background: #18211c; border: 1px solid var(--line); border-radius: 16px; }
+    #feedback { min-height: 21px; }
+    .actions { display: flex; margin-top: 12px; }
+    .actions > button + button { margin-left: 8px; }
+    button, input { min-height: 44px; border-radius: 9px; font: inherit; }
+    button { border: 1px solid transparent; background: var(--accent); color: #182612; font-weight: 650; padding: 0 12px; flex: 1; cursor: pointer; }
+    button.secondary { background: transparent; color: #e1ece3; border-color: #52665a; }
+    button:disabled { opacity: .46; cursor: default; }
+    input { width: 100%; margin-top: 6px; background: #101915; color: #f0f3ed; border: 1px solid #52665a; padding: 0 10px; }
+    label { display: block; font-size: 14px; margin-top: 12px; color: #e1ece3; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    [hidden] { display: none !important; }
+    summary { cursor: pointer; font-size: 14px; padding: 8px 0; color: #dce8df; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Micro Scale</h1>
+      <p>Approximate gram measurements using iPhone 3D Touch.</p>
+    </header>
+    <section class="instrument" aria-label="Scale">
+      <div class="reading" aria-label="Estimated weight in grams">
+        <output id="grams" aria-live="off" role="generic">—</output><span class="unit">g</span>
+      </div>
+      <div class="pad" id="pad">
+        <div class="target" aria-hidden="true"></div>
+        <span class="pad-label">Place object here</span>
+      </div>
+      <div class="signal"><span id="signal-status">Awaiting contact</span><span id="force">Force —</span></div>
+    </section>
+    <section class="card" aria-labelledby="step-title">
+      <h2 id="step-title">Set the baseline</h2>
+      <p id="step-help">Lay the phone flat. Center a clean, smooth, lightweight conductive holder on the pad and leave it in place.</p>
+      <label id="reference-label" for="reference" hidden>Known reference weight in grams
+        <input id="reference" type="number" min="0" step="any" inputmode="decimal" placeholder="e.g. 20">
+      </label>
+      <div class="actions">
+        <button id="capture" type="button" disabled>Capture baseline</button>
+        <button id="reset" class="secondary" type="button" hidden>Start over</button>
+      </div>
+      <p id="feedback" role="status">A single contact with measurable pressure enables calibration.</p>
+    </section>
+    <details>
+      <summary>Compatibility and setup</summary>
+      <p>Use Safari with 3D Touch enabled on an iPhone 6s, 7, 8, X, XS, or a supported Plus or Max variant. iPhone XR, SE, and iPhone 11 or later lack hardware 3D Touch.</p>
+      <p>The holder must register a single touchscreen contact on its own. If the pad stays blank, try a different holder. Keep it in the same position throughout calibration and weighing.</p>
+      <p>Use light objects with a smooth contact surface. Keep liquids, sharp edges, and heavy objects off the glass. Use a known reference weight near the weight you expect to measure. Results are experimental and rounded to whole grams.</p>
+    </details>
+  </main>
+  <script>
+    'use strict';
+
+    const pad = document.getElementById('pad');
+    const grams = document.getElementById('grams');
+    const forceLabel = document.getElementById('force');
+    const signalStatus = document.getElementById('signal-status');
+    const stepTitle = document.getElementById('step-title');
+    const stepHelp = document.getElementById('step-help');
+    const referenceLabel = document.getElementById('reference-label');
+    const reference = document.getElementById('reference');
+    const capture = document.getElementById('capture');
+    const reset = document.getElementById('reset');
+    const feedback = document.getElementById('feedback');
+
+    const captureDuration = 650;
+    const forceTolerance = 0.012;
+    const minimumReferenceChange = 0.02;
+    const saturatedForce = 0.99;
+    const isIPhone = /iPhone/.test(navigator.userAgent);
+
+    let force = null;
+    let contactId = null;
+    let contactCount = 0;
+    let baseline = null;
+    let tare = null;
+    let gramsPerForce = null;
+    let pending = null;
+
+    function updateReading() {
+      const usable = force !== null && force < saturatedForce;
+      pad.classList.toggle('active', force !== null);
+      forceLabel.textContent = force === null ? 'Force —' : 'Force ' + force.toFixed(3);
+      capture.disabled = !usable || pending !== null;
+
+      if (!isIPhone) {
+        signalStatus.textContent = 'Requires an iPhone with 3D Touch';
+      } else if (contactCount > 1) {
+        signalStatus.textContent = 'Use one contact on the pad';
+      } else if (force !== null) {
+        signalStatus.textContent = usable ? 'Pressure detected' : 'Sensor limit reached';
+      } else {
+        signalStatus.textContent = contactCount ? 'No measurable pressure' : 'Awaiting contact';
+      }
+
+      grams.value = usable && gramsPerForce !== null
+        ? String(Math.round((force - tare) * gramsPerForce) || 0)
+        : '—';
+    }
+
+    function readTouch(event) {
+      if (event.cancelable) event.preventDefault();
+      const touches = event.targetTouches;
+      const touch = isIPhone && touches && touches.length === 1 ? touches[0] : null;
+      const pressure = touch && touch.force;
+      contactCount = touches ? touches.length : 0;
+      force = Number.isFinite(pressure) && pressure > 0 ? pressure : null;
+      contactId = touch ? touch.identifier : null;
+
+      if (pending && (force === null || force >= saturatedForce || contactId !== pending.contactId ||
+          Math.abs(force - pending.force) > forceTolerance)) {
+        cancelCapture('The pressure changed. Let the holder settle and try again.');
+      }
+      updateReading();
+    }
+
+    function cancelCapture(message) {
+      if (!pending) return;
+      window.clearTimeout(pending.timer);
+      pending = null;
+      feedback.textContent = message;
+      updateReading();
+    }
+
+    function finishCapture() {
+      const sample = pending;
+      pending = null;
+      const measuredForce = (sample.force + force) / 2;
+      if (baseline === null) {
+        baseline = measuredForce;
+        stepTitle.textContent = 'Add a known weight';
+        stepHelp.textContent = 'Place the reference weight on the holder, enter its mass in grams, and capture it.';
+        capture.textContent = 'Capture reference';
+        reset.hidden = false;
+        referenceLabel.hidden = false;
+        feedback.textContent = 'Baseline captured.';
+      } else if (gramsPerForce === null) {
+        const change = measuredForce - baseline;
+        if (change < minimumReferenceChange) {
+          feedback.textContent = 'The pressure barely increased. Check the holder and try a heavier known reference.';
+        } else {
+          gramsPerForce = sample.reference / change;
+          tare = baseline;
+          stepTitle.textContent = 'Weigh an object';
+          stepHelp.textContent = 'Remove the reference weight. Place your object on the same holder. Use Tare to zero the current load.';
+          capture.textContent = 'Tare';
+          referenceLabel.hidden = true;
+          feedback.textContent = 'Calibration complete.';
+        }
+      } else {
+        tare = measuredForce;
+        feedback.textContent = 'Current load set to zero.';
+      }
+      updateReading();
+    }
+
+    capture.addEventListener('click', () => {
+      if (capture.disabled) return;
+      const referenceWeight = reference.valueAsNumber;
+      if (!referenceLabel.hidden && (!Number.isFinite(referenceWeight) || referenceWeight <= 0 || !Number.isFinite(referenceWeight / minimumReferenceChange))) {
+        feedback.textContent = 'Enter a positive reference weight in grams.';
+        reference.focus();
+        return;
+      }
+      pending = {
+        force,
+        contactId,
+        reference: referenceWeight,
+        timer: window.setTimeout(finishCapture, captureDuration)
+      };
+      feedback.textContent = 'Keep the holder still…';
+      updateReading();
+    });
+
+    reset.addEventListener('click', () => {
+      cancelCapture('');
+      baseline = tare = gramsPerForce = null;
+      reference.value = '';
+      referenceLabel.hidden = true;
+      reset.hidden = true;
+      stepTitle.textContent = 'Set the baseline';
+      stepHelp.textContent = 'Lay the phone flat. Center a clean, smooth, lightweight conductive holder on the pad and leave it in place.';
+      capture.textContent = 'Capture baseline';
+      feedback.textContent = 'Calibration cleared.';
+      updateReading();
+    });
+
+    for (const type of ['touchstart', 'touchmove', 'touchforcechange', 'touchend', 'touchcancel']) {
+      pad.addEventListener(type, readTouch, { passive: false });
+    }
+    pad.addEventListener('contextmenu', event => event.preventDefault());
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) return;
+      force = contactId = null;
+      contactCount = 0;
+      cancelCapture('Contact was interrupted. Try again.');
+      updateReading();
+    });
+
+    updateReading();
+  </script>
+</body>
+</html>
